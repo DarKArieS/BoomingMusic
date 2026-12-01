@@ -52,7 +52,7 @@ import com.mardous.booming.data.remote.lastfm.model.LastFmArtist
 import com.mardous.booming.data.remote.musicbrainz.model.MusicBrainzRecording
 import com.mardous.booming.data.remote.musicbrainz.model.MusicBrainzSearchResponse
 import kotlinx.coroutines.flow.Flow
-import java.io.File
+import com.mardous.booming.util.DocumentTreeAccess
 
 const val MAX_ITEMS_PER_CHUNK = 900
 
@@ -117,7 +117,8 @@ interface Repository {
         folderPath: String,
         includeSubfolders: Boolean,
         ignoreBlacklist: Boolean = false,
-        sortMode: SongSortMode = SongSortMode.FolderSongs
+        sortMode: SongSortMode = SongSortMode.FolderSongs,
+        includeHiddenFolders: Boolean = false
     ): List<Song>
     suspend fun songByFilePath(path: String, ignoreBlacklist: Boolean): Song
     suspend fun homeSuggestions(): List<Suggestion>
@@ -299,7 +300,7 @@ class RealRepository(
         val playlists = playlistRepository.playlistsWithSongs()
         playlists.forEach { playlistWithSongs ->
             val missingSongs = playlistWithSongs.songs.filterNot {
-                File(it.data).exists()
+                DocumentTreeAccess.exists(it.data)
             }
             playlistRepository.deleteSongsFromPlaylist(missingSongs)
         }
@@ -347,8 +348,11 @@ class RealRepository(
         folderPath: String,
         includeSubfolders: Boolean,
         ignoreBlacklist: Boolean,
-        sortMode: SongSortMode
-    ) = specialRepository.songsByFolder(folderPath, includeSubfolders, ignoreBlacklist, sortMode)
+        sortMode: SongSortMode,
+        includeHiddenFolders: Boolean
+    ) = specialRepository.songsByFolder(
+        folderPath, includeSubfolders, ignoreBlacklist, sortMode, includeHiddenFolders
+    )
 
     override suspend fun songByFilePath(path: String, ignoreBlacklist: Boolean) =
         songRepository.songByFilePath(path, ignoreBlacklist)

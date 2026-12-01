@@ -32,12 +32,12 @@ import com.mardous.booming.data.model.Album
 import com.mardous.booming.data.model.Artist
 import com.mardous.booming.data.model.ContentType
 import com.mardous.booming.data.model.Song
+import com.mardous.booming.util.DocumentTreeAccess
 import com.mardous.booming.util.Preferences
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import java.io.File
 
 interface SmartRepository {
     suspend fun topAlbums(): List<Album>
@@ -212,7 +212,7 @@ class RealSmartRepository(
     }
 
     private suspend fun List<PlayCountEntity>.fromPlayCountToSongs(): List<Song> = withContext(IO) {
-        val (deletedTracks, validTracks) = partition { it.id == -1L || !File(it.data).exists() }
+        val (deletedTracks, validTracks) = partition { it.id == -1L || !DocumentTreeAccess.exists(it.data) }
         if (deletedTracks.isNotEmpty()) {
             deletedTracks.map { it.id }
                 .chunked(MAX_ITEMS_PER_CHUNK)
@@ -225,7 +225,7 @@ class RealSmartRepository(
     }
 
     private suspend fun List<HistoryEntity>.fromHistoryToSongs(): List<Song> = withContext(IO) {
-        val (deletedTracks, validTracks) = partition { it.id == -1L || !File(it.data).exists() }
+        val (deletedTracks, validTracks) = partition { it.id == -1L || !DocumentTreeAccess.exists(it.data) }
         if (deletedTracks.isNotEmpty()) {
             deletedTracks.map { it.id }
                 .chunked(MAX_ITEMS_PER_CHUNK)

@@ -898,6 +898,8 @@
     <string name="lyrics_line_not_found">無法在歌詞檔中找到這一行。</string>
     <string name="lyrics_grant_folder_access">請選擇「%s」資料夾以允許儲存歌詞。</string>
     <string name="lyrics_wrong_folder">所選資料夾不包含此歌詞檔，請選擇「%s」。</string>
+    <string name="playlist_grant_folder_access">請選擇「%s」資料夾，以允許讀取隱藏資料夾中的歌曲。</string>
+    <string name="playlist_wrong_folder">所選資料夾不包含「%s」，已略過隱藏資料夾中的歌曲。</string>
     <string name="lyrics_bold_synced_title">粗體同步歌詞</string>
     <string name="lyrics_bold_synced_summary">以粗體顯示同步歌詞。</string>
     <string name="lyrics_resume_on_seek_title">用歌詞跳轉後繼續播放</string>

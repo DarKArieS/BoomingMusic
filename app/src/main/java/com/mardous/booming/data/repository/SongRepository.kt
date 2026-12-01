@@ -46,8 +46,11 @@ import com.mardous.booming.extensions.utilities.getStringSafe
 import com.mardous.booming.extensions.utilities.mapIfValid
 import com.mardous.booming.extensions.utilities.takeOrDefault
 import com.mardous.booming.playback.resolvedFromFile
+import com.mardous.booming.util.DocumentTreeAccess
 import com.mardous.booming.util.Preferences
 import okhttp3.internal.toLongOrDefault
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 interface SongRepository {
     fun song(songId: Long): Song
@@ -60,6 +63,8 @@ interface SongRepository {
     suspend fun songsByMediaItems(mediaItems: List<MediaItem>, ignoreLibrarySettings: Boolean): Pair<List<Song>, List<MediaItem>>
     suspend fun songByMediaItem(mediaItem: MediaItem?, ignoreLibrarySettings: Boolean): Song
     fun songByFilePath(filePath: String, ignoreLibrarySettings: Boolean = false): Song
+    fun fileOnlySong(filePath: String): Song?
+    fun hiddenFolderSongs(dirPath: String, excludedPaths: Set<String>): List<Song>
     suspend fun initializeBlacklist()
 }
 
@@ -70,6 +75,7 @@ class RealSongRepository(
 ) : SongRepository {
 
     private val nonIndexedFiles = mutableMapOf<String, UnindexedSong>()
+    private val fileOnlySongs = ConcurrentHashMap<String, Song>()
 
     override fun song(songId: Long): Song {
         return resolveSongById(songId, false)
@@ -203,7 +209,12 @@ class RealSongRepository(
                 if (nonIndexedFile != null) {
                     resultSongs.add(nonIndexedFile)
                 } else {
-                    missing.add(item)
+                    val fileOnlySong = fileOnlySong(item.mediaId)
+                    if (fileOnlySong != null) {
+                        resultSongs.add(fileOnlySong)
+                    } else {
+                        missing.add(item)
+                    }
                 }
             }
         }
@@ -231,6 +242,8 @@ class RealSongRepository(
             if (song == Song.emptySong) {
                 val nonIndexedFile = nonIndexedFiles[mediaItem.mediaId]
                 if (nonIndexedFile != null) return nonIndexedFile
+                val fileOnlySong = fileOnlySong(mediaItem.mediaId)
+                if (fileOnlySong != null) return fileOnlySong
             }
             return song
         }
@@ -246,6 +259,95 @@ class RealSongRepository(
             ),
             resolvedFromFile = ignoreLibrarySettings
         )
+    }
+
+    /**
+     * Builds a [Song] straight from an audio file that MediaStore doesn't index
+     * (e.g. one inside a ".hidden" folder). [filePath] is also the song's mediaId.
+     */
+    override fun fileOnlySong(filePath: String): Song? {
+        if (!filePath.startsWith("/")) return null
+        fileOnlySongs[filePath]?.let { return it }
+
+        val file = File(filePath)
+        if (file.extension.lowercase() !in AUDIO_FILE_EXTENSIONS) return null
+
+        // Files inside ".hidden" folders are invisible to the app (scoped storage);
+        // in that case they're read through a folder the user granted.
+        val documentUri: Uri?
+        val size: Long
+        val lastModifiedMs: Long
+        if (file.isFile && file.canRead()) {
+            documentUri = null
+            size = file.length()
+            lastModifiedMs = file.lastModified()
+        } else {
+            documentUri = DocumentTreeAccess.findReadableDocumentUri(context, file) ?: return null
+            val info = DocumentTreeAccess.queryFileInfo(context, documentUri) ?: return null
+            size = info.first
+            lastModifiedMs = info.second
+        }
+
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (documentUri != null) {
+                retriever.setDataSource(context, documentUri)
+            } else {
+                retriever.setDataSource(filePath)
+            }
+            fun meta(key: Int) = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
+
+            val lastModifiedSecs = lastModifiedMs / 1000
+            Song(
+                id = Song.fileOnlyId(filePath),
+                data = filePath,
+                title = meta(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: file.nameWithoutExtension,
+                trackNumber = meta(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+                    ?.substringBefore('/')?.trim()?.toIntOrNull() ?: 0,
+                year = meta(MediaMetadataRetriever.METADATA_KEY_YEAR)?.toIntOrNull()
+                    ?: meta(MediaMetadataRetriever.METADATA_KEY_DATE)?.take(4)?.toIntOrNull() ?: 0,
+                size = size,
+                duration = meta(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                dateAdded = lastModifiedSecs,
+                rawDateModified = lastModifiedSecs,
+                albumId = -1,
+                albumName = meta(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                    ?: Album.UNKNOWN_ALBUM_DISPLAY_NAME,
+                artistId = -1,
+                artistName = meta(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: Artist.UNKNOWN,
+                albumArtistName = meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                genreName = meta(MediaMetadataRetriever.METADATA_KEY_GENRE)
+            ).also { fileOnlySongs[filePath] = it }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to read metadata of file-only song: $filePath", e)
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Audio files under [dirPath] that live inside a ".hidden" folder (any path segment
+     * starting with '.'), which MediaStore never indexes. Paths in [excludedPaths] are skipped.
+     */
+    override fun hiddenFolderSongs(dirPath: String, excludedPaths: Set<String>): List<Song> {
+        val root = File(dirPath)
+        if (!root.isDirectory) return emptyList()
+        val isWanted = { path: String ->
+            path.substringAfterLast('.', "").lowercase() in AUDIO_FILE_EXTENSIONS &&
+                    path !in excludedPaths &&
+                    DocumentTreeAccess.isInHiddenFolder(path)
+        }
+        val paths = if (DocumentTreeAccess.hasReadAccess(context, root)) {
+            DocumentTreeAccess.listFilesRecursively(context, root, isWanted)
+        } else {
+            // Only finds anything with all-files access; otherwise these files are invisible
+            root.walkTopDown().filter { it.isFile }.map { it.absolutePath }.filter(isWanted).toList()
+        }
+        return paths.mapNotNull { fileOnlySong(it) }
     }
 
     override suspend fun initializeBlacklist() {
@@ -443,7 +545,12 @@ class RealSongRepository(
     companion object {
         private val TAG = RealSongRepository::class.java.simpleName
 
-        const val BASE_SELECTION = "${AudioColumns.TITLE} != '' AND ${AudioColumns.IS_MUSIC} = 1"
+        private val AUDIO_FILE_EXTENSIONS = setOf(
+            "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma",
+            "ape", "wv", "mka", "aif", "aiff", "dsf", "dff", "mpc", "alac", "amr", "3gp"
+        )
+
+        const val BASE_SELECTION ="${AudioColumns.TITLE} != '' AND ${AudioColumns.IS_MUSIC} = 1"
         const val SEARCH_SELECTION = "(${AudioColumns.TITLE} LIKE ? OR ${AudioColumns.ARTIST} LIKE ? OR ${AudioColumns.ALBUM} LIKE ?)"
 
         @SuppressLint("InlinedApi")

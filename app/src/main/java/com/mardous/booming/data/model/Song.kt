@@ -26,8 +26,10 @@ import com.mardous.booming.core.model.filesystem.FileSystemItem
 import com.mardous.booming.data.repository.RealSongRepository.Companion.getAudioContentUri
 import com.mardous.booming.extensions.hasQ
 import com.mardous.booming.playback.buildPlayableMediaItem
+import com.mardous.booming.util.DocumentTreeAccess
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
+import java.io.File
 import java.util.Date
 import java.util.Objects
 
@@ -52,8 +54,25 @@ open class Song(
     open val resolvedFromFile: Boolean = false
 ) : Parcelable, FileSystemItem {
 
+    /**
+     * True for songs that only exist on disk and are not indexed by MediaStore,
+     * e.g. audio files inside ".hidden" folders. These use a negative synthetic id
+     * (see [fileOnlyId]) and are played/resolved by their file path.
+     */
+    val isFileOnly: Boolean
+        get() = id < -1 && data.startsWith("/")
+
+    /** The id used as MediaItem.mediaId for this song. */
+    val playbackId: String
+        get() = if (isFileOnly) data else id.toString()
+
     open val uri: Uri
-        get() = if (hasQ()) {
+        get() = if (isFileOnly) {
+            // Files in ".hidden" folders are invisible to the app unless read through a granted folder
+            val file = File(data)
+            if (file.canRead()) Uri.fromFile(file)
+            else DocumentTreeAccess.findReadableDocumentUri(file) ?: Uri.fromFile(file)
+        } else if (hasQ()) {
             volumeName.let { volume ->
                 if (volume != null && volume != MediaStore.VOLUME_EXTERNAL) {
                     ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(volume), id)
@@ -126,7 +145,7 @@ open class Song(
         if (this == emptySong) {
             MediaItem.EMPTY
         } else {
-            if (resolvedFromFile) {
+            if (resolvedFromFile || isFileOnly) {
                 // resolvedFromFile=true means this song originated from
                 // a user request to play an audio file from an external app.
                 //
@@ -210,5 +229,19 @@ open class Song(
 
     companion object {
         val emptySong = Song(-1, "", "", -1, -1, -1, -1, -1, -1, -1, "", -1, "", "", "", null)
+
+        /**
+         * Stable negative id for a file-only song, derived from its path (64-bit FNV-1a).
+         * Never collides with MediaStore ids (always positive) nor with [emptySong] (-1).
+         */
+        fun fileOnlyId(path: String): Long {
+            var hash = -0x340d631b7bdddcdbL
+            for (c in path) {
+                hash = hash xor c.code.toLong()
+                hash *= 0x100000001b3L
+            }
+            val id = hash or Long.MIN_VALUE
+            return if (id == -1L) -2L else id
+        }
     }
 }

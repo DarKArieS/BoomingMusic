@@ -38,7 +38,8 @@ interface SpecialRepository {
         path: String,
         includeSubfolders: Boolean,
         ignoreBlacklist: Boolean = false,
-        sortMode: SongSortMode = SongSortMode.FolderSongs
+        sortMode: SongSortMode = SongSortMode.FolderSongs,
+        includeHiddenFolders: Boolean = false
     ): List<Song>
     suspend fun songsByFolder(path: String, query: String): List<Song>
     suspend fun musicFilesInPath(path: String, recursiveSubfolders: Boolean = true): FileSystemQuery
@@ -103,7 +104,8 @@ class RealSpecialRepository(private val songRepository: RealSongRepository) : Sp
         path: String,
         includeSubfolders: Boolean,
         ignoreBlacklist: Boolean,
-        sortMode: SongSortMode
+        sortMode: SongSortMode,
+        includeHiddenFolders: Boolean
     ): List<Song> {
         if (includeSubfolders) {
             val dirPath = path.takeIf { it.endsWith("/") } ?: "$path/"
@@ -113,9 +115,20 @@ class RealSpecialRepository(private val songRepository: RealSongRepository) : Sp
                 sortOrder = AudioColumns.DATA,
                 ignoreLibrarySettings = ignoreBlacklist
             )
+            var songs = songRepository.songs(cursor)
+            if (includeHiddenFolders) {
+                // MediaStore never indexes files inside ".hidden" folders; pick them up from disk.
+                val hiddenSongs = songRepository.hiddenFolderSongs(
+                    dirPath = path,
+                    excludedPaths = songs.mapTo(HashSet()) { it.data }
+                )
+                if (hiddenSongs.isNotEmpty()) {
+                    songs = (songs + hiddenSongs).sortedBy { it.data }
+                }
+            }
             // Keep songs grouped by folder (in path order) and only sort within each folder,
             // e.g. A/{A,C,E} + B/{B,D,F} -> A C E B D F, not A B C D E F.
-            return songRepository.songs(cursor)
+            return songs
                 .groupBy { song -> song.folderPath() }
                 .values
                 .flatMap { folderSongs -> with(sortMode) { folderSongs.sorted() } }

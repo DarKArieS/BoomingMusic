@@ -26,6 +26,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.mardous.booming.R
 import com.mardous.booming.data.model.Song
 import com.mardous.booming.extensions.showToast
+import com.mardous.booming.util.DocumentTreeAccess
 import java.io.File
 
 private const val TAG = "SAF"
@@ -44,6 +45,7 @@ fun Context.saveTreeUri(uri: Uri?): Uri? {
         uri,
         Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
     )
+    DocumentTreeAccess.invalidate()
     return uri
 }
 

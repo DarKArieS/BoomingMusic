@@ -61,6 +61,8 @@ import com.mardous.booming.data.repository.Repository
 import com.mardous.booming.extensions.files.getCanonicalPathSafe
 import com.mardous.booming.extensions.media.indexOfSong
 import com.mardous.booming.ui.dialogs.playlists.AddToPlaylistUiState
+import com.mardous.booming.ui.dialogs.playlists.FolderScanResult
+import com.mardous.booming.util.DocumentTreeAccess
 import com.mardous.booming.util.Preferences
 import com.mardous.booming.util.StorageUtil
 import kotlinx.coroutines.Dispatchers.IO
@@ -464,13 +466,28 @@ class LibraryViewModel(
 
     suspend fun insertSongs(songs: List<SongEntity>) = repository.insertSongsInPlaylist(songs)
 
-    fun scanFolderForPlaylist(path: String): LiveData<List<Song>> = liveData(IO) {
+    /**
+     * Songs in [path] and all its subfolders, including ".hidden" folders. Reading those needs a
+     * granted folder; when [requestAccess] is true and none covers [path], asks for it first.
+     */
+    fun scanFolderForPlaylist(
+        path: String,
+        requestAccess: Boolean = true
+    ): LiveData<FolderScanResult> = liveData(IO) {
+        val folder = File(path)
+        if (requestAccess && DocumentTreeAccess.needsReadAccess(folder)) {
+            emit(FolderScanResult.NeedsFolderAccess(path, DocumentTreeAccess.initialUriFor(folder)))
+            return@liveData
+        }
         emit(
-            repository.songsByFolder(
-                path,
-                includeSubfolders = true,
-                ignoreBlacklist = true,
-                sortMode = SongSortMode.Dynamic(SortKey.FileName, selectedDescending = false)
+            FolderScanResult.Songs(
+                repository.songsByFolder(
+                    path,
+                    includeSubfolders = true,
+                    ignoreBlacklist = true,
+                    sortMode = SongSortMode.Dynamic(SortKey.FileName, selectedDescending = false),
+                    includeHiddenFolders = true
+                )
             )
         )
     }

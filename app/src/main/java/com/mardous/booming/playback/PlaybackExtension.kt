@@ -166,7 +166,7 @@ fun buildPlayableMediaItem(id: String): MediaItem {
         .build()
 }
 
-fun buildPlayableMediaItem(song: Song, id: String = song.id.toString()): MediaItem {
+fun buildPlayableMediaItem(song: Song, id: String = song.playbackId): MediaItem {
     return MediaItem.Builder()
         .setUri(song.uri)
         .setMediaId(id)

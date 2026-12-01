@@ -27,6 +27,7 @@ import com.mardous.booming.data.remote.lyrics.LyricsDownloadService
 import com.mardous.booming.data.remote.lyrics.LyricsProviderParams
 import com.mardous.booming.extensions.hasR
 import com.mardous.booming.extensions.media.isArtistNameUnknown
+import com.mardous.booming.util.DocumentTreeAccess
 import com.mardous.booming.util.MARK_INSTRUMENTAL_TRACKS_BY_TITLE
 import com.mardous.booming.util.Preferences.requireString
 import org.mozilla.universalchardet.UniversalDetector
@@ -179,7 +180,7 @@ class RealLyricsRepository(
         val originalFile = findSrtOriginal(File(file.path)) ?: return translated
 
         val originalText = runCatching {
-            originalFile.inputStream().buffered().use { stream ->
+            DocumentTreeAccess.openInputStream(originalFile)?.buffered()?.use { stream ->
                 val charset = detectEncoding(stream)
                 stream.reader(charset).use { it.readText() }
             }
@@ -198,11 +199,14 @@ class RealLyricsRepository(
 
     /** The same-named file in a `rawSRT` folder next to [srtFile] (names compared ignoring case). */
     private fun findSrtOriginal(srtFile: File): File? {
-        return srtFile.parentFile
-            ?.listFiles { dir -> dir.isDirectory && dir.name.equals("rawSRT", ignoreCase = true) }
-            ?.firstNotNullOfOrNull { dir ->
-                dir.listFiles { f -> f.isFile && f.name.equals(srtFile.name, ignoreCase = true) }?.firstOrNull()
+        val parentDir = srtFile.parentFile ?: return null
+        return DocumentTreeAccess.listChildren(parentDir)
+            .filter { it.isDirectory && it.name.equals("rawSRT", ignoreCase = true) }
+            .firstNotNullOfOrNull { dir ->
+                DocumentTreeAccess.listChildren(File(dir.path))
+                    .firstOrNull { !it.isDirectory && it.name.equals(srtFile.name, ignoreCase = true) }
             }
+            ?.let { File(it.path) }
     }
 
     override suspend fun lyricsFileForEdit(song: Song, kind: LyricsTextKind): File? {
@@ -225,7 +229,8 @@ class RealLyricsRepository(
         return try {
             val format = LyricsFile.Format.entries.firstOrNull { it.value == file.extension.lowercase() }
                 ?: return LyricsLineEditResult.Failed
-            val bytes = file.readBytes()
+            val bytes = DocumentTreeAccess.openInputStream(file)?.use { it.readBytes() }
+                ?: return LyricsLineEditResult.Failed
             val charset = bytes.inputStream().buffered().use { detectEncoding(it) }
             val content = String(bytes, charset)
 
@@ -310,7 +315,7 @@ class RealLyricsRepository(
             for (file in findLyricsFiles(song)) {
                 val actualFile = File(file.path)
                 val lyrics = runCatching {
-                    actualFile.inputStream().buffered().use { stream ->
+                    DocumentTreeAccess.openInputStream(actualFile)?.buffered()?.use { stream ->
                         val charset = detectEncoding(stream)
                         stream.reader(charset).use { it.readText() }
                     }
@@ -523,15 +528,15 @@ class RealLyricsRepository(
             Regex(".*$base.*\\.(lrc|ttml|srt)", RegexOption.IGNORE_CASE)
         }
 
-        return parentDir.listFiles()
-            ?.filter { file -> file.isFile && patterns.any { it.matches(file.name) } }
-            ?.mapNotNull { file ->
-                val extension = file.extension.lowercase()
+        // Lists through a granted folder inside ".hidden" folders, where files are otherwise invisible
+        return DocumentTreeAccess.listChildren(parentDir)
+            .filter { entry -> !entry.isDirectory && patterns.any { it.matches(entry.name) } }
+            .mapNotNull { entry ->
+                val extension = entry.name.substringAfterLast('.', "").lowercase()
                 LyricsFile.Format.entries.firstOrNull { it.value == extension }?.let { format ->
-                    LyricsFile(file.absolutePath, format)
+                    LyricsFile(entry.path, format)
                 }
             }
-            .orEmpty()
     }
 
     private fun detectEncoding(bis: BufferedInputStream): Charset {

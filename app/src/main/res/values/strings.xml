@@ -773,6 +773,8 @@
     <string name="lyrics_line_not_found">Couldn\'t find this line in the lyrics file.</string>
     <string name="lyrics_grant_folder_access">Select the folder \"%s\" to allow saving lyrics.</string>
     <string name="lyrics_wrong_folder">The selected folder doesn\'t contain the lyrics file. Select \"%s\".</string>
+    <string name="playlist_grant_folder_access">Select the folder \"%s\" to allow reading songs in hidden folders.</string>
+    <string name="playlist_wrong_folder">The selected folder doesn\'t include \"%s\". Songs in hidden folders were skipped.</string>
     <string name="lyrics_bold_synced_title">Bold font for synced lyrics</string>
     <string name="lyrics_bold_synced_summary">Display synced lyrics in bold font.</string>
     <string name="lyrics_resume_on_seek_title">Resume on seek</string>

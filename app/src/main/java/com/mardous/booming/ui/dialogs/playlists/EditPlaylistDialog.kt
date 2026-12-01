@@ -53,6 +53,11 @@ class EditPlaylistDialog : DialogFragment() {
     private val libraryViewModel: LibraryViewModel by activityViewModel()
     private val playlistEntity: PlaylistEntity by extraNotNull(EXTRA_PLAYLIST)
 
+    private val folderScanner = PlaylistFolderScanner(this, { libraryViewModel }) { found ->
+        pendingSongs.addAll(found)
+        updateAddSongsButton()
+    }
+
     private var _binding: DialogCreatePlaylistBinding? = null
     private val binding get() = _binding!!
 
@@ -94,11 +99,7 @@ class EditPlaylistDialog : DialogFragment() {
             val dialog = FolderChooserDialog()
             dialog.setCallback(object : FolderChooserDialog.FolderCallback {
                 override fun onFolderSelection(dialog: FolderChooserDialog, folder: File) {
-                    libraryViewModel.scanFolderForPlaylist(folder.absolutePath)
-                        .observe(this@EditPlaylistDialog) { songs ->
-                            pendingSongs.addAll(songs)
-                            updateAddSongsButton()
-                        }
+                    folderScanner.scan(folder.absolutePath)
                 }
             })
             dialog.show(childFragmentManager, "FOLDER_CHOOSER")

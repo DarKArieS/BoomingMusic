@@ -59,6 +59,7 @@ import com.mardous.booming.data.local.ReplayGainTagExtractor
 import com.mardous.booming.ui.screen.error.ErrorActivity
 import com.mardous.booming.ui.screen.settings.SettingsScreen
 import com.mardous.booming.util.AUTO_LANGUAGE
+import com.mardous.booming.util.DocumentTreeAccess
 import com.mardous.booming.util.EXPERIMENTAL_UPDATES
 import com.mardous.booming.util.LANGUAGE_NAME
 import com.mardous.booming.util.Preferences.getDayNightMode
@@ -88,6 +89,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        DocumentTreeAccess.init(this)
         // if (BuildConfig.DEBUG) enableStrictMode()
 
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
