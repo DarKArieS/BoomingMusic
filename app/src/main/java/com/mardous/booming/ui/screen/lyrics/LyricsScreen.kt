@@ -111,7 +111,7 @@ private fun rememberLyricsViewState(lyrics: SyncedLyrics): LyricsViewState {
  * Must be called from a composable that survives song changes.
  */
 @Composable
-private fun rememberFreshProgress(id: Long, playerProgress: Long): Long {
+internal fun rememberFreshProgress(id: Long, playerProgress: Long): Long {
     val initialId = remember { id }
     val staleProgress = remember(id) { if (id == initialId) null else playerProgress }
     val hasFreshProgress = remember(id) { mutableStateOf(staleProgress == null) }
@@ -289,7 +289,7 @@ fun LyricsScreen(
                 }
             }
 
-            LyricsSurface(
+            LyricsSurfaceV2(
                 playerViewModel = playerViewModel,
                 lyricsViewModel = lyricsViewModel,
                 uiState = uiState,
@@ -335,7 +335,7 @@ fun CoverLyricsScreen(
 
     PlayerTheme(playerColorScheme) {
         Box(modifier = modifier.fillMaxSize()) {
-            LyricsSurface(
+            LyricsSurfaceV2(
                 uiState = uiState,
                 playerViewModel = playerViewModel,
                 lyricsViewModel = lyricsViewModel,
